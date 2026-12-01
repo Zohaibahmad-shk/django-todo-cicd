@@ -2,14 +2,27 @@ pipeline {
   agent any
 
   stages {
-      stage('Build') {
+    stage('Code Checkout') {
+      steps {
+        checkout scm
+        echo 'Code checked out successfully from GitHub.'
+        sh 'echo "Repository Name: $(basename -s .git $(git config --get remote.origin.url))"'
+        sh 'echo "Remote Repository URL: $(git config --get remote.origin.url)"'
+        echo "Current Git Branch: ${env.GIT_BRANCH}"
+        sh 'git log -1 --oneline'
+        echo 'Files and directories in the Jenkins workspace after checkout:'
+        sh 'ls -la'
+      }
+    }
+
+    stage('Build') {
       agent {
         docker { image 'django:latest' }
       }
       steps {
-            // Run the Django server in the foreground
-            sh 'python3 manage.py' 
-            echo 'Django server started. Proceeding to next stage...'
+        // Run the Django server in the foreground
+        sh 'python3 manage.py'
+        echo 'Django server started. Proceeding to next stage...'
       }
     }
 
@@ -17,9 +30,16 @@ pipeline {
       steps {
         // Build the image
         sh 'docker build -t todo .'
-        
-        // Run the container with a specific name (e.g., 'todo_container')
-        sh 'docker run -d -p 8100:8000 --name todo_container todo'
+
+        // Remove any old containers with the same names
+        sh 'docker rm -f todo_container1 todo_container2 || true'
+
+        // Run two containers using the same image
+        sh 'docker run -d -p 8000:8000 --name todo_container1 todo'
+        sh 'docker run -d -p 8001:8000 --name todo_container2 todo'
+
+        // Verify that both containers are running
+        sh 'docker ps'
       }
       post {
         always {
@@ -27,15 +47,27 @@ pipeline {
           // Sleep for 2 minutes before stopping and deleting containers
           sleep 120
 
-          // Stop the container using its name
-          echo 'Stopping container...'
-          sh 'docker stop todo_container'
+          // Stop both containers using their names
+          echo 'Stopping containers...'
+          sh 'docker stop todo_container1 todo_container2'
 
-          // Remove the container
-          echo 'Removing container...'
-          sh 'docker rm todo_container'
+          // Remove both containers
+          echo 'Removing containers...'
+          sh 'docker rm todo_container1 todo_container2'
         }
       }
+    }
+  }
+
+  post {
+    success {
+      echo 'Pipeline executed successfully'
+    }
+    failure {
+      echo 'Pipeline execution failed'
+    }
+    always {
+      echo 'Pipeline execution completed'
     }
   }
 }
